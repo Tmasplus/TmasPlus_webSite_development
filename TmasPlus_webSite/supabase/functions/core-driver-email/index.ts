@@ -1,12 +1,12 @@
 import {coreHandler,coreAdmin,json} from '../_shared/core.ts';
 // Acciones (solo admin): status | resend | update_email.
-// Permite reenviar la confirmación de correo a un conductor sin confirmar y,
+// Permite reenviar la confirmación de correo a un conductor o cliente sin confirmar y,
 // si se equivocó al registrarlo, corregir el correo (Auth + perfil) y reenviar.
 Deno.serve(coreHandler(async(input,viewer,url)=>{
   if(typeof input?.id!=='string' || !/^[0-9a-f-]{36}$/i.test(input.id)) return json({error:'Perfil invalido'},400);
   const action=input.action;
   if(!['status','resend','update_email'].includes(action)) return json({error:'Accion invalida'},400);
-  const {data:user,error}=await viewer.from('web_users').select('id,email,auth_id').eq('id',input.id).single();
+  const {data:user,error}=await viewer.from('web_users').select('id,email,auth_id,user_type').eq('id',input.id).single();
   if(error || !user) return json({error:'Perfil no encontrado'},404);
   if(!user.auth_id) return json({error:'El perfil no tiene cuenta Auth; use la invitacion de acceso.'},409);
   const admin=coreAdmin(url);
@@ -31,9 +31,11 @@ Deno.serve(coreHandler(async(input,viewer,url)=>{
     if(confirmed) return json({confirmed:true,email,sent:false});
   }
   const base=Deno.env.get('CORE_WEB_URL');
+  // Conductores terminan su registro en la web; los clientes solo ven la confirmacion.
+  const landing=String(user.user_type||'').toLowerCase()==='customer'?'welcome':'register-driver';
   const {error:resendError}=await admin.auth.resend({
     type:'signup',email,
-    options:base?.startsWith('https://')?{emailRedirectTo:`${base.replace(/\/$/,'')}/register-driver`}:undefined,
+    options:base?.startsWith('https://')?{emailRedirectTo:`${base.replace(/\/$/,'')}/${landing}`}:undefined,
   });
   if(resendError) return json({error:'No se pudo reenviar: '+resendError.message},429);
   return json({confirmed:false,email,sent:true});

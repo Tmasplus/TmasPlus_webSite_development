@@ -270,9 +270,8 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
         setFixingEmail(false);
         setNewEmail('');
         // `supabaseSecondary` es alias de core, así que aplica a ambos orígenes del modal.
-        if ((driver.user_type || '').toLowerCase() !== 'customer') {
-            UsersSecondaryService.getEmailStatus(driver.id).then(setEmailStatus).catch(() => setEmailStatus(null));
-        }
+        // Aplica a conductores y clientes: el admin puede corregir el correo y reenviar la confirmación.
+        UsersSecondaryService.getEmailStatus(driver.id).then(setEmailStatus).catch(() => setEmailStatus(null));
 
         // Métodos de pago: solo conductores de la App (origen secundario/core).
         setPayments(null);
@@ -401,7 +400,7 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
     };
 
     // Solo si la función admin respondió el estado (cuenta Auth enlazada, core).
-    const canEditEmail = !isCustomer && emailStatus !== null;
+    const canEditEmail = emailStatus !== null;
 
     const handleSaveEdit = async () => {
         setLoading(true);
@@ -431,7 +430,7 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
             userPayload.document_number = cedula;
             if (isCustomer) userPayload.document_type = (editForm as any).document_type ?? null;
 
-            // El correo es el acceso del conductor: se cambia en Auth y perfil por la
+            // El correo es el acceso del usuario (conductor o cliente): se cambia en Auth y perfil por la
             // función admin (si no estaba confirmado, además reenvía la confirmación).
             const nextEmail = ((editForm as any).email ?? '').trim().toLowerCase();
             const emailChanged = canEditEmail && !!nextEmail && nextEmail !== (emailStatus?.email ?? '').toLowerCase();
@@ -709,7 +708,7 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
                                     </div>
                                 )}
 
-                                {isCustomer && (
+                                {isCustomer && !canEditEmail && (
                                     <div>
                                         <span className="font-semibold text-slate-500 block">Email:</span>
                                         <p>{(d as any).email || '—'}</p>
