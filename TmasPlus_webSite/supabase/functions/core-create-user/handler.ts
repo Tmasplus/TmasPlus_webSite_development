@@ -42,7 +42,9 @@ export function createOnboardingHandler(createClient: any, env: (name: string) =
       const email = input.email.trim().toLowerCase();
       const { data: created, error: createError } = await admin.auth.admin.createUser({
         email, password: input.password, email_confirm: true,
-        user_metadata: { first_name: input.first_name.trim(), last_name: input.last_name.trim(), user_type: input.user_type },
+        // skip_autoprofile: el trigger on_auth_user_created no crea persona (leería metadata.phone,
+        // que aquí no existe, y chocaría con persona_telefono_key); la crea web_admin_create_profile.
+        user_metadata: { first_name: input.first_name.trim(), last_name: input.last_name.trim(), user_type: input.user_type, skip_autoprofile: 'true' },
       });
       if (createError || !created?.user) return json({ error: createError?.message ?? 'No se pudo crear la cuenta' }, 409);
       // Password never reaches SQL, logs or public profile metadata.
