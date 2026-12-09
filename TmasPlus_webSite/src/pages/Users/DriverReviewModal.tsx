@@ -213,6 +213,7 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
     const dbClient: any = source === 'secondary' && supabaseSecondary ? supabaseSecondary : supabase;
     const [loading, setLoading] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
+    const [togglingCar, setTogglingCar] = useState(false);
     const [editForm, setEditForm] = useState<Partial<EnrichedDriverProfile>>({});
     // Copia local que refleja lo realmente guardado. El modo lectura se pinta
     // desde aquí (no desde la prop `driver`, que no se actualiza tras guardar),
@@ -333,6 +334,31 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
 
     // Fuente de verdad para el modo lectura: la copia local ya guardada.
     const d = displayDriver ?? driver;
+
+    // Activar/desactivar el vehículo. Un vehículo inactivo deja al conductor fuera
+    // de la lista de asignación/reasignación de reservas. Solo un administrador
+    // puede cambiarlo (lo exige el trigger web_cars_write).
+    const handleToggleCarActive = async () => {
+        const car = d?.vehicle as any;
+        if (!car?.id) return;
+        const next = !(car.is_active ?? true);
+        const label = `${car.make || ''} ${car.model || ''} ${car.plate || ''}`.trim();
+        if (!window.confirm(`¿${next ? 'Activar' : 'Desactivar'} el vehículo ${label}?`)) return;
+        setTogglingCar(true);
+        try {
+            const { error } = await dbClient.from('web_cars').update({ is_active: next }).eq('id', car.id);
+            if (error) throw error;
+            const updatedCar = { ...car, is_active: next };
+            setDisplayDriver(prev => (prev ? { ...prev, vehicle: updatedCar } : prev));
+            setEditForm(prev => (prev.vehicle ? { ...prev, vehicle: { ...prev.vehicle, is_active: next } as any } : prev));
+            toast.success(next ? 'Vehículo activado' : 'Vehículo desactivado');
+            onRefresh?.();
+        } catch (e: any) {
+            toast.error(e?.message || 'No se pudo cambiar el estado del vehículo');
+        } finally {
+            setTogglingCar(false);
+        }
+    };
 
     const isCustomer = (d.user_type || '').toLowerCase() === 'customer';
     // Solo si la vista de métodos de pago respondió (migración 025 aplicada).
@@ -756,6 +782,27 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
                             <div>
                                 <h3 className="text-lg font-bold text-[#002f45] border-b pb-2 mb-3">Datos del Vehículo</h3>
                                 <div className="space-y-3 text-sm">
+                                    <div>
+                                        <span className="font-semibold text-slate-500 block">Estado del vehículo:</span>
+                                        <div className="flex items-center gap-2 mt-1">
+                                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${(d.vehicle as any).is_active ?? true ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+                                                {(d.vehicle as any).is_active ?? true ? 'Activo' : 'Inactivo'}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={handleToggleCarActive}
+                                                disabled={togglingCar}
+                                                className="text-xs font-semibold px-2 py-1 rounded border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                                            >
+                                                {togglingCar ? 'Guardando…' : ((d.vehicle as any).is_active ?? true) ? 'Desactivar' : 'Activar'}
+                                            </button>
+                                        </div>
+                                        {!((d.vehicle as any).is_active ?? true) && (
+                                            <p className="text-xs text-red-600 mt-1">
+                                                Con el vehículo inactivo el conductor no aparece al asignar o reasignar reservas.
+                                            </p>
+                                        )}
+                                    </div>
                                     {/* Categoría (service_type). El conductor la elige al registrar el
                                         vehículo; aquí el admin puede corregirla si se equivocó. */}
                                     <div>
