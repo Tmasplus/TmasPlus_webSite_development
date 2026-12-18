@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { BookingStatusBadge, CompanyLogo, DemoNotice } from "@/components/companies/CompanyUi";
 import { CompanyScopeRequired } from "@/components/companies/CompanyScopeRequired";
+import { PendingApprovalsPanel } from "@/components/companies/PendingApprovalsPanel";
 import { formatDateTime, formatMoney } from "@/components/companies/format";
 import {
   ACTIVE_BOOKING_STATUSES,
@@ -125,6 +126,10 @@ function HomeContent({ companyId, viewer }: { companyId: string; viewer: Company
         <QuickAction to="/empresa/colaboradores" icon={<UserPlus size={20} />} label="Colaboradores" description="Agrega o administra tu equipo" />
         <QuickAction to="/empresa/reservas" icon={<CalendarClock size={20} />} label="Historial de viajes" description="Consulta y cancela tus viajes" />
       </div>
+
+      {company?.requiere_usuarios_aprobadores ? (
+        <PendingApprovalsPanel companyId={companyId} companyName={name} />
+      ) : null}
 
       <Card title="Últimos viajes">
         {bookings.length === 0 ? (

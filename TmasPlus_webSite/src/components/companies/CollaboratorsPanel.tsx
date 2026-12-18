@@ -39,13 +39,32 @@ export const CollaboratorsPanel: React.FC<Props> = ({ companyId, companyName, on
   const [openAdd, setOpenAdd] = useState(false);
   const [editing, setEditing] = useState<Collaborator | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [approvalsEnabled, setApprovalsEnabled] = useState(false);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
+  const [pendingApprover, setPendingApprover] = useState<Record<string, string>>({});
   const dq = useDebounced(query, 250);
+
+  const approvers = useMemo(
+    () => rows.filter((c) => c.es_aprobador && c.activo),
+    [rows]
+  );
+
+  const assignedUnder = useCallback(
+    (approverId: string) =>
+      rows.filter((c) => c.activo && !c.es_aprobador && c.id_aprobador === approverId),
+    [rows]
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setRows(await CompaniesService.listCollaborators(companyId));
+      const [company, collaborators] = await Promise.all([
+        CompaniesService.get(companyId),
+        CompaniesService.listCollaborators(companyId),
+      ]);
+      setApprovalsEnabled(!!company?.requiere_usuarios_aprobadores);
+      setRows(collaborators);
     } catch (e) {
       setError(errorMessage(e, "No se pudieron cargar los colaboradores"));
     } finally {
@@ -69,6 +88,29 @@ export const CollaboratorsPanel: React.FC<Props> = ({ companyId, companyName, on
     });
   }, [rows, dq, status]);
 
+  async function assignApproverFromRow(c: Collaborator) {
+    const approverId = pendingApprover[c.id];
+    if (!approverId) {
+      toast.info("Selecciona un aprobador.");
+      return;
+    }
+    setAssigningId(c.id);
+    try {
+      await CompaniesService.assignApprover(companyId, c.id, approverId);
+      toast.success("Aprobador asignado.");
+      setPendingApprover((prev) => {
+        const next = { ...prev };
+        delete next[c.id];
+        return next;
+      });
+      await load();
+    } catch (e) {
+      toast.error(errorMessage(e, "No se pudo asignar el aprobador"));
+    } finally {
+      setAssigningId(null);
+    }
+  }
+
   async function toggleActive(c: Collaborator) {
     const next = !c.activo;
     if (!next && !window.confirm(`¿Desactivar a ${collaboratorFullName(c)}? Ya no se podrán solicitar viajes a su nombre.`)) {
@@ -91,19 +133,34 @@ export const CollaboratorsPanel: React.FC<Props> = ({ companyId, companyName, on
       toast.info("No hay colaboradores para exportar.");
       return;
     }
-    exportToCsv(`colaboradores_${(companyName || "empresa").replace(/\s+/g, "_")}`, filtered, [
-      { header: "Nombre", value: (c) => collaboratorFullName(c) },
-      { header: "Tipo documento", value: (c) => getDocumentTypeLabel(c.document_type) },
-      { header: "Documento", value: (c) => c.document_number },
-      { header: "Correo", value: (c) => c.email },
-      { header: "Teléfono", value: (c) => c.mobile },
-      { header: "Ciudad", value: (c) => c.city },
-      { header: "Cargo", value: (c) => c.cargo },
-      { header: "Área", value: (c) => c.area },
-      { header: "Centro de costos", value: (c) => c.centro_costos },
-      { header: "Estado", value: (c) => (c.activo ? "Activo" : "Inactivo") },
-      { header: "Alta", value: (c) => c.creado_en },
-    ]);
+    const cols = [
+      { header: "Nombre", value: (c: Collaborator) => collaboratorFullName(c) },
+      { header: "Tipo documento", value: (c: Collaborator) => getDocumentTypeLabel(c.document_type) },
+      { header: "Documento", value: (c: Collaborator) => c.document_number },
+      { header: "Correo", value: (c: Collaborator) => c.email },
+      { header: "Teléfono", value: (c: Collaborator) => c.mobile },
+      { header: "Ciudad", value: (c: Collaborator) => c.city },
+      { header: "Cargo", value: (c: Collaborator) => c.cargo },
+      { header: "Área", value: (c: Collaborator) => c.area },
+      { header: "Centro de costos", value: (c: Collaborator) => c.centro_costos },
+      ...(approvalsEnabled
+        ? [
+            { header: "Rol", value: (c: Collaborator) => (c.es_aprobador ? "Aprobador" : "Normal") },
+            {
+              header: "Aprobador",
+              value: (c: Collaborator) =>
+                c.es_aprobador ? "—" : c.aprobador_nombre || (c.id_aprobador ? c.id_aprobador : "Sin asignar"),
+            },
+            {
+              header: "A cargo",
+              value: (c: Collaborator) => (c.es_aprobador ? String(c.normales_a_cargo) : "—"),
+            },
+          ]
+        : []),
+      { header: "Estado", value: (c: Collaborator) => (c.activo ? "Activo" : "Inactivo") },
+      { header: "Alta", value: (c: Collaborator) => c.creado_en },
+    ];
+    exportToCsv(`colaboradores_${(companyName || "empresa").replace(/\s+/g, "_")}`, filtered, cols);
   }
 
   return (
@@ -180,6 +237,13 @@ export const CollaboratorsPanel: React.FC<Props> = ({ companyId, companyName, on
                   <th className="px-3 py-2 font-medium">Teléfono</th>
                   <th className="px-3 py-2 font-medium">Cargo / Área</th>
                   <th className="px-3 py-2 font-medium">Centro costos</th>
+                  {approvalsEnabled && (
+                    <>
+                      <th className="px-3 py-2 font-medium">Rol</th>
+                      <th className="px-3 py-2 font-medium">Aprobador</th>
+                      <th className="px-3 py-2 font-medium text-center">A cargo</th>
+                    </>
+                  )}
                   <th className="px-3 py-2 font-medium">Estado</th>
                   <th className="px-3 py-2 font-medium">Alta</th>
                   <th className="px-3 py-2 font-medium text-center">Acciones</th>
@@ -218,6 +282,78 @@ export const CollaboratorsPanel: React.FC<Props> = ({ companyId, companyName, on
                       {c.area && <div className="text-xs text-slate-400">{c.area}</div>}
                     </td>
                     <td className="px-3 py-3 font-mono text-xs text-slate-700">{c.centro_costos || "—"}</td>
+                    {approvalsEnabled && (
+                      <>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                              c.es_aprobador
+                                ? "bg-blue-100 text-blue-800"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {c.es_aprobador ? "Aprobador" : "Normal"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-xs">
+                          {c.es_aprobador ? (
+                            <span className="text-slate-400">—</span>
+                          ) : c.id_aprobador ? (
+                            <span className="text-slate-700">{c.aprobador_nombre || "Asignado"}</span>
+                          ) : c.activo && approvers.length > 0 ? (
+                            <div className="flex flex-col gap-1.5 min-w-[180px]">
+                              <select
+                                className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white"
+                                value={pendingApprover[c.id] ?? ""}
+                                onChange={(e) =>
+                                  setPendingApprover((prev) => ({ ...prev, [c.id]: e.target.value }))
+                                }
+                                aria-label={`Aprobador para ${collaboratorFullName(c)}`}
+                              >
+                                <option value="">Elegir aprobador…</option>
+                                {approvers.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {collaboratorFullName(a)}
+                                  </option>
+                                ))}
+                              </select>
+                              <Button
+                                variant="secondary"
+                                className="!px-2 !py-1 !text-xs"
+                                disabled={assigningId === c.id}
+                                onClick={() => void assignApproverFromRow(c)}
+                              >
+                                {assigningId === c.id ? "Guardando…" : "Asignar"}
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-amber-700">Sin asignar</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-center text-slate-700">
+                          {c.es_aprobador ? (
+                            (() => {
+                              const under = assignedUnder(c.id);
+                              const names = under.map(collaboratorFullName).join(", ");
+                              return (
+                                <div className="inline-flex flex-col items-center gap-0.5" title={names || "Sin usuarios a cargo"}>
+                                  <span className="tabular-nums font-medium">{under.length || c.normales_a_cargo}</span>
+                                  {under.length > 0 ? (
+                                    <span className="max-w-[140px] truncate text-[10px] text-slate-500">
+                                      {names}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400">Ninguno</span>
+                                  )}
+                                </div>
+                              );
+                            })()
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </>
+                    )}
                     <td className="px-3 py-3">
                       <ActiveBadge active={c.activo} activeLabel="Activo" inactiveLabel="Inactivo" />
                     </td>
@@ -266,6 +402,8 @@ export const CollaboratorsPanel: React.FC<Props> = ({ companyId, companyName, on
         onClose={() => setOpenAdd(false)}
         companyId={companyId}
         onSaved={() => load()}
+        approvalsEnabled={approvalsEnabled}
+        approvers={approvers}
       />
       <CollaboratorEditModal
         open={!!editing}
@@ -273,6 +411,8 @@ export const CollaboratorsPanel: React.FC<Props> = ({ companyId, companyName, on
         companyId={companyId}
         collaborator={editing}
         onSaved={() => load()}
+        approvalsEnabled={approvalsEnabled}
+        approvers={approvers}
       />
     </div>
   );

@@ -94,6 +94,8 @@ export interface Company {
   acceso_email: string;
   documentos: CompanyDocument[];
   activo: boolean;
+  /** Si true, colaboradores normales necesitan aprobación antes de lanzar viajes a conductores. */
+  requiere_usuarios_aprobadores: boolean;
   creado_en: string;
   total_colaboradores: number;
   total_viajes: number;
@@ -129,6 +131,11 @@ export interface Collaborator {
   creado_en: string;
   /** Foto de perfil del Usuario App (la misma que se ve en /users). */
   profile_image?: string | null;
+  es_aprobador: boolean;
+  id_aprobador: string | null;
+  aprobador_nombre: string | null;
+  /** Colaboradores normales asignados a este aprobador (solo si es_aprobador). */
+  normales_a_cargo: number;
 }
 
 export type AppUserMatch = "documento" | "correo" | "telefono" | "nombre";
@@ -180,13 +187,54 @@ export interface CollaboratorInput {
   /** Obligatorio. Solo A-Z / 0-9, máx 15; se guarda en mayúsculas. */
   centro_costos: string;
   password: string;
+  es_aprobador?: boolean;
+  id_aprobador?: string | null;
+  /** Colaborador normal sin aprobador aún (solo si la empresa exige aprobadores). */
+  asignar_despues?: boolean;
 }
 
 export type CollaboratorCompanyDataInput = {
   cargo?: string | null;
   area?: string | null;
   centro_costos: string;
+  es_aprobador?: boolean;
+  id_aprobador?: string | null;
+  asignar_despues?: boolean;
 };
+
+/** Solicitud corporativa en standby (antes de salir a conductores). */
+export type CorporateRequestStatus =
+  | "pendiente_aprobacion"
+  | "aprobada"
+  | "rechazada"
+  | "lanzada"
+  | "cancelada";
+
+export interface CorporateTripRequest {
+  id: string;
+  id_empresa: string;
+  empresa_nombre: string;
+  id_colaborador: string;
+  colaborador_nombre: string;
+  colaborador_email: string | null;
+  id_aprobador: string | null;
+  aprobador_nombre: string | null;
+  estado: CorporateRequestStatus;
+  origen_direccion: string;
+  destino_direccion: string;
+  origen_lat: number;
+  origen_lng: number;
+  destino_lat: number;
+  destino_lng: number;
+  tipo_reserva: "immediate" | "scheduled";
+  solicitado_en: string | null;
+  distancia_km: number | null;
+  duracion_seg: number | null;
+  precio_estimado: number | null;
+  centro_costo: string | null;
+  observaciones: string | null;
+  creado_en: string;
+}
 
 export type CompanyBookingStatus =
   | "PENDING"
@@ -414,6 +462,9 @@ export const CompaniesService = {
   create: (input: CompanyInput): Promise<Company> => impl().create(input),
   update: (id: string, input: CompanyInput): Promise<Company> => impl().update(id, input),
   setActive: (id: string, active: boolean): Promise<void> => impl().setActive(id, active),
+  /** Solo administrador: activa o desactiva el flujo de usuarios aprobadores en la empresa. */
+  setCompanyApproversEnabled: (companyId: string, enabled: boolean): Promise<void> =>
+    impl().setCompanyApproversEnabled(companyId, enabled),
   /** URL temporal para abrir un documento privado de la empresa. */
   documentUrl: (doc: CompanyDocument): Promise<string | null> => impl().documentUrl(doc),
   /** Empresas para selectores (id, nombre, activa). */
@@ -437,6 +488,19 @@ export const CompaniesService = {
     collaboratorId: string,
     input: CollaboratorCompanyDataInput
   ): Promise<void> => impl().updateCollaborator(companyId, collaboratorId, input),
+  assignApprover: (companyId: string, personId: string, approverId: string): Promise<void> =>
+    impl().assignApprover(companyId, personId, approverId),
+  /** Solicitudes corporativas en standby (pendientes / aprobadas / etc.). */
+  listTripRequests: (
+    companyId: string,
+    status?: CorporateRequestStatus | null
+  ): Promise<CorporateTripRequest[]> => impl().listTripRequests(companyId, status),
+  decideTripRequest: (
+    companyId: string,
+    requestId: string,
+    approve: boolean,
+    note?: string
+  ): Promise<void> => impl().decideTripRequest(companyId, requestId, approve, note),
   /** Busca Usuarios App existentes por cédula, correo o teléfono (coincidencia exacta). */
   findExistingAppUsers: (companyId: string, input: Partial<CollaboratorInput>): Promise<ExistingAppUser[]> =>
     impl().findExistingAppUsers(companyId, input),

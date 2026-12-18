@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Page } from "@/components/layout/Page";
 import { DemoNotice } from "@/components/companies/CompanyUi";
 import { CollaboratorsPanel } from "@/components/companies/CollaboratorsPanel";
+import { PendingApprovalsPanel } from "@/components/companies/PendingApprovalsPanel";
 import { CompanyScopeRequired } from "@/components/companies/CompanyScopeRequired";
 
 export default function CompanyCollaboratorsPage() {
@@ -15,6 +16,7 @@ export default function CompanyCollaboratorsPage() {
             Personas de la empresa que pueden viajar a nombre de ella. Cada colaborador es un Usuario App de T+Plus
             vinculado a la empresa.
           </p>
+          <PendingApprovalsPanel companyId={companyId} companyName={companyName} />
           <CollaboratorsPanel
             companyId={companyId}
             companyName={companyName}

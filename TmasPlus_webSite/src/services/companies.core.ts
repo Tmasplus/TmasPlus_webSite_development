@@ -162,6 +162,7 @@ function toCompany(row: Row, docs: Row[]): Company {
         storage_path: d.storage_path,
       })),
     activo: row.activo,
+    requiere_usuarios_aprobadores: !!row.requiere_usuarios_aprobadores,
     creado_en: row.creado_en,
     total_colaboradores: Number(row.total_colaboradores) || 0,
     total_viajes: Number(row.total_viajes) || 0,
@@ -204,7 +205,30 @@ function toCollaborator(row: Row): Collaborator {
     activo: row.activo,
     creado_en: row.creado_en,
     profile_image: row.profile_image ?? null,
+    es_aprobador: !!row.es_aprobador,
+    id_aprobador: row.id_aprobador ?? null,
+    aprobador_nombre: row.aprobador_nombre?.trim() || null,
+    normales_a_cargo: Number(row.normales_a_cargo) || 0,
   };
+}
+
+function collaboratorRpcInput(input: {
+  cargo?: string | null;
+  area?: string | null;
+  centro_costos: string;
+  es_aprobador?: boolean;
+  id_aprobador?: string | null;
+  asignar_despues?: boolean;
+}): Row {
+  const payload: Row = {
+    cargo: input.cargo ?? null,
+    area: input.area ?? null,
+    centro_costos: String(input.centro_costos || "").trim().toUpperCase(),
+  };
+  if (input.es_aprobador !== undefined) payload.es_aprobador = input.es_aprobador;
+  if (input.id_aprobador !== undefined) payload.id_aprobador = input.id_aprobador ?? "";
+  if (input.asignar_despues !== undefined) payload.asignar_despues = input.asignar_despues;
+  return payload;
 }
 
 function toBooking(row: Row, charges: ChargeLine[], history: BillingEvent[]): CompanyBooking {
@@ -362,6 +386,14 @@ export const CompaniesCore = {
     if (error) fail(error, "No se pudo actualizar la empresa");
   },
 
+  async setCompanyApproversEnabled(companyId: string, enabled: boolean): Promise<void> {
+    const { error } = await db.rpc("web_admin_set_empresa_aprobadores", {
+      p_empresa: companyId,
+      p_activo: enabled,
+    });
+    if (error) fail(error, "No se pudo actualizar usuarios aprobadores");
+  },
+
   async documentUrl(doc: CompanyDocument): Promise<string | null> {
     if (doc.url) return doc.url;
     if (!doc.storage_path) return null;
@@ -507,18 +539,85 @@ export const CompaniesCore = {
   async updateCollaborator(
     companyId: string,
     collaboratorId: string,
-    input: { cargo?: string | null; area?: string | null; centro_costos: string }
+    input: {
+      cargo?: string | null;
+      area?: string | null;
+      centro_costos: string;
+      es_aprobador?: boolean;
+      id_aprobador?: string | null;
+      asignar_despues?: boolean;
+    }
   ): Promise<void> {
     const { error } = await db.rpc("web_empresa_actualizar_colaborador", {
       p_empresa: companyId,
       p_persona: collaboratorId,
-      p_input: {
-        cargo: input.cargo ?? null,
-        area: input.area ?? null,
-        centro_costos: String(input.centro_costos || "").trim().toUpperCase(),
-      },
+      p_input: collaboratorRpcInput(input),
     });
     if (error) fail(error, "No se pudo actualizar el colaborador");
+  },
+
+  async assignApprover(companyId: string, personId: string, approverId: string): Promise<void> {
+    const { error } = await db.rpc("web_empresa_asignar_aprobador", {
+      p_empresa: companyId,
+      p_persona: personId,
+      p_aprobador: approverId,
+    });
+    if (error) fail(error, "No se pudo asignar el aprobador");
+  },
+
+  async listTripRequests(
+    companyId: string,
+    status?: import("./companies.service").CorporateRequestStatus | null
+  ): Promise<import("./companies.service").CorporateTripRequest[]> {
+    let q = db
+      .from("web_empresa_solicitudes_viaje")
+      .select("*")
+      .eq("id_empresa", companyId)
+      .order("creado_en", { ascending: false })
+      .limit(100);
+    if (status) q = q.eq("estado", status);
+    const { data, error } = await q;
+    if (error) fail(error, "No se pudieron cargar las solicitudes pendientes");
+    return (data ?? []).map((row: Row) => ({
+      id: row.id,
+      id_empresa: row.id_empresa,
+      empresa_nombre: row.empresa_nombre ?? "",
+      id_colaborador: row.id_colaborador,
+      colaborador_nombre: row.colaborador_nombre ?? "",
+      colaborador_email: row.colaborador_email ?? null,
+      id_aprobador: row.id_aprobador ?? null,
+      aprobador_nombre: row.aprobador_nombre ?? null,
+      estado: row.estado,
+      origen_direccion: row.origen_direccion ?? "",
+      destino_direccion: row.destino_direccion ?? "",
+      origen_lat: Number(row.origen_lat) || 0,
+      origen_lng: Number(row.origen_lng) || 0,
+      destino_lat: Number(row.destino_lat) || 0,
+      destino_lng: Number(row.destino_lng) || 0,
+      tipo_reserva: row.tipo_reserva === "scheduled" ? "scheduled" : "immediate",
+      solicitado_en: row.solicitado_en ?? null,
+      distancia_km: row.distancia_km != null ? Number(row.distancia_km) : null,
+      duracion_seg: row.duracion_seg != null ? Number(row.duracion_seg) : null,
+      precio_estimado: row.precio_estimado != null ? Number(row.precio_estimado) : null,
+      centro_costo: row.centro_costo ?? null,
+      observaciones: row.observaciones ?? null,
+      creado_en: row.creado_en,
+    }));
+  },
+
+  async decideTripRequest(
+    companyId: string,
+    requestId: string,
+    approve: boolean,
+    note?: string
+  ): Promise<void> {
+    const { error } = await db.rpc("web_empresa_decidir_solicitud", {
+      p_empresa: companyId,
+      p_solicitud: requestId,
+      p_aprobar: approve,
+      p_nota: note || null,
+    });
+    if (error) fail(error, "No se pudo actualizar la solicitud");
   },
 
   async listBookings(f: CompanyBookingFilters, viewer: CompanyViewer): Promise<CompanyBooking[]> {

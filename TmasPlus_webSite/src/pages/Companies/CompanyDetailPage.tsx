@@ -11,6 +11,7 @@ import { CompanyInfoCard } from "@/components/companies/CompanyInfoCard";
 import { CollaboratorsPanel } from "@/components/companies/CollaboratorsPanel";
 import { CompanyBookingsPanel } from "@/components/companies/CompanyBookingsPanel";
 import { CorporateBillingSummary } from "@/components/companies/CorporateBillingSummary";
+import { PendingApprovalsPanel } from "@/components/companies/PendingApprovalsPanel";
 import { BookingHistoryView } from "@/pages/BookingHistory/BookingHistoryPage";
 import { COMPANIES_BACKEND_READY, CompaniesService, type Company } from "@/services/companies.service";
 import { startCompanyPreview } from "@/utils/companyPreview";
@@ -122,16 +123,38 @@ export const CompanyDetailPage: React.FC = () => {
 
       {tab === "info" && <CompanyInfoCard company={company} />}
       {tab === "colaboradores" && (
-        <CollaboratorsPanel companyId={company.id} companyName={company.razon_social} />
+        <>
+          {company.requiere_usuarios_aprobadores ? (
+            <PendingApprovalsPanel
+              companyId={company.id}
+              companyName={company.nombre_comercial || company.razon_social}
+            />
+          ) : null}
+          <CollaboratorsPanel companyId={company.id} companyName={company.razon_social} />
+        </>
       )}
       {tab === "viajes" &&
         (COMPANIES_BACKEND_READY ? (
           <>
+            {company.requiere_usuarios_aprobadores ? (
+              <PendingApprovalsPanel
+                companyId={company.id}
+                companyName={company.nombre_comercial || company.razon_social}
+              />
+            ) : null}
             <CorporateBillingSummary companyId={company.id} />
             <BookingHistoryView corporate={{ companyId: company.id }} embedded />
           </>
         ) : (
-          <CompanyBookingsPanel companyId={company.id} viewer="admin" />
+          <>
+            {company.requiere_usuarios_aprobadores ? (
+              <PendingApprovalsPanel
+                companyId={company.id}
+                companyName={company.nombre_comercial || company.razon_social}
+              />
+            ) : null}
+            <CompanyBookingsPanel companyId={company.id} viewer="admin" />
+          </>
         ))}
 
       <CompanyFormModal

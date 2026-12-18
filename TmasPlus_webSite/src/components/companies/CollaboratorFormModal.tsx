@@ -9,6 +9,7 @@ import { errorMessage, isValidEmail } from "@/components/companies/format";
 import { CITIES, DOCUMENT_TYPE_OPTIONS } from "@/config/constants";
 import {
   CompaniesService,
+  collaboratorFullName,
   type Collaborator,
   type CollaboratorInput,
   type ExistingAppUser,
@@ -54,9 +55,31 @@ type Props = {
   onClose: () => void;
   companyId: string;
   onSaved: (collaborator: Collaborator) => void;
+  approvalsEnabled?: boolean;
+  /** Colaboradores activos marcados como aprobador (misma empresa). */
+  approvers?: Collaborator[];
 };
 
-export const CollaboratorFormModal: React.FC<Props> = ({ open, onClose, companyId, onSaved }) => {
+function approvalPayload(
+  enabled: boolean,
+  esAprobador: boolean,
+  assignLater: boolean,
+  approverId: string
+): Pick<CollaboratorInput, "es_aprobador" | "id_aprobador" | "asignar_despues"> {
+  if (!enabled) return {};
+  if (esAprobador) return { es_aprobador: true };
+  if (assignLater) return { es_aprobador: false, asignar_despues: true };
+  return { es_aprobador: false, id_aprobador: approverId || null, asignar_despues: false };
+}
+
+export const CollaboratorFormModal: React.FC<Props> = ({
+  open,
+  onClose,
+  companyId,
+  onSaved,
+  approvalsEnabled = false,
+  approvers = [],
+}) => {
   const [form, setForm] = useState<CollaboratorInput>(emptyForm);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -67,6 +90,9 @@ export const CollaboratorFormModal: React.FC<Props> = ({ open, onClose, companyI
   const [checking, setChecking] = useState(false);
   const [linkingId, setLinkingId] = useState<string | null>(null);
   const lookupSeq = useRef(0);
+  const [esAprobador, setEsAprobador] = useState(false);
+  const [assignLater, setAssignLater] = useState(false);
+  const [approverId, setApproverId] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +104,18 @@ export const CollaboratorFormModal: React.FC<Props> = ({ open, onClose, companyI
     setExisting([]);
     setRejectedIds(new Set());
     setLinkingId(null);
+    setEsAprobador(false);
+    setAssignLater(false);
+    setApproverId("");
   }, [open]);
+
+  const approvalError = useMemo(() => {
+    if (!approvalsEnabled || esAprobador) return undefined;
+    if (assignLater) return undefined;
+    if (approverId) return undefined;
+    if (approvers.length === 0) return undefined;
+    return "Elige un aprobador o marca «Asignar después».";
+  }, [approvalsEnabled, esAprobador, assignLater, approverId, approvers.length]);
 
   const identity = (f: CollaboratorInput) => ({
     email: f.email.trim(),
@@ -117,6 +154,7 @@ export const CollaboratorFormModal: React.FC<Props> = ({ open, onClose, companyI
         cargo: form.cargo,
         area: form.area,
         centro_costos: normCentroCostos(form.centro_costos),
+        ...approvalPayload(approvalsEnabled, esAprobador, assignLater, approverId),
       });
       toast.success(`${collaborator.first_name} ${collaborator.last_name} quedó vinculado como colaborador.`);
       onSaved(collaborator);
@@ -155,9 +193,17 @@ export const CollaboratorFormModal: React.FC<Props> = ({ open, onClose, companyI
       setSubmitError("Debes aceptar los términos y condiciones.");
       return;
     }
+    if (approvalError) {
+      setShowErrors(true);
+      setSubmitError(approvalError);
+      return;
+    }
     setSubmitting(true);
     try {
-      const { collaborator, linkedExisting } = await CompaniesService.createCollaborator(companyId, form);
+      const { collaborator, linkedExisting } = await CompaniesService.createCollaborator(companyId, {
+        ...form,
+        ...approvalPayload(approvalsEnabled, esAprobador, assignLater, approverId),
+      });
       toast.success(
         linkedExisting
           ? `${collaborator.first_name} ya tenía cuenta en T+Plus: quedó vinculado a la empresa.`
@@ -255,6 +301,84 @@ export const CollaboratorFormModal: React.FC<Props> = ({ open, onClose, companyI
             error={err("centro_costos")}
             helpText="Código interno (ej. G2105). Máx. 15 caracteres, solo mayúsculas."
           />
+
+          {approvalsEnabled && (
+            <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-800">Rol en aprobaciones</p>
+                <p className="text-xs text-slate-600 mt-1">
+                  Los aprobadores pueden solicitar viajes sin restricción y revisar las solicitudes de quienes tienen a
+                  su cargo.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEsAprobador(false);
+                  }}
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                    !esAprobador
+                      ? "border-blue-600 bg-blue-50 text-blue-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  }`}
+                >
+                  Colaborador normal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEsAprobador(true);
+                    setAssignLater(false);
+                    setApproverId("");
+                  }}
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                    esAprobador
+                      ? "border-blue-600 bg-blue-50 text-blue-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  }`}
+                >
+                  Usuario aprobador
+                </button>
+              </div>
+              {!esAprobador && (
+                <div className="space-y-2">
+                  {approvers.length > 0 ? (
+                    <FloatingSelect
+                      id="col_aprobador"
+                      label="Aprobador asignado"
+                      value={assignLater ? "" : approverId}
+                      onChange={(e) => {
+                        setAssignLater(false);
+                        setApproverId(e.target.value);
+                      }}
+                      error={showErrors ? approvalError : undefined}
+                    >
+                      <option value="">Selecciona un aprobador</option>
+                      {approvers.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {collaboratorFullName(a)}
+                        </option>
+                      ))}
+                    </FloatingSelect>
+                  ) : (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+                      Aún no hay aprobadores en la empresa. Puedes crear este colaborador como aprobador o asignar uno
+                      después.
+                    </p>
+                  )}
+                  <Checkbox
+                    checked={assignLater}
+                    onChange={(e) => {
+                      setAssignLater(e.target.checked);
+                      if (e.target.checked) setApproverId("");
+                    }}
+                    label="Asignar aprobador después"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <SectionTitle>Acceso a la app</SectionTitle>
           <FloatingInput id="col_password" label="Contraseña" type="password" required autoComplete="new-password"

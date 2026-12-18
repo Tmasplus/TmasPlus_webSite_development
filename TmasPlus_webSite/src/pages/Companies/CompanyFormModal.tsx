@@ -52,6 +52,7 @@ const emptyForm: FormState = {
   rep_telefono: "",
   acceso_email: "",
   password: "",
+  requiere_usuarios_aprobadores: false,
   documentos: {
     camara_comercio: { file: null, fecha_expedicion: "" },
     rut: { file: null, fecha_expedicion: "" },
@@ -87,6 +88,7 @@ function formFromCompany(c: Company): FormState {
     rep_email: c.rep_email,
     rep_telefono: c.rep_telefono ?? "",
     acceso_email: c.acceso_email,
+    requiere_usuarios_aprobadores: c.requiere_usuarios_aprobadores,
     password: "",
     documentos: {
       camara_comercio: { file: null, fecha_expedicion: fecha("camara_comercio") },
@@ -389,6 +391,48 @@ export const CompanyFormModal: React.FC<Props> = ({ open, onClose, onSaved, comp
           <FloatingInput id="rep_telefono" label="Teléfono del representante" inputMode="tel"
             value={form.rep_telefono ?? ""} onChange={(e) => update("rep_telefono", e.target.value)}
             error={err("rep_telefono")} />
+
+          <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-800">Usuarios aprobadores</p>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  {form.requiere_usuarios_aprobadores ? (
+                    <>
+                      <span className="font-medium text-slate-700">Activado:</span> los colaboradores normales deben
+                      tener un aprobador. Sus viajes corporativos quedan en espera hasta que el aprobador los autorice;
+                      solo entonces los conductores los verán en la app.
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-medium text-slate-700">Desactivado:</span> cualquier colaborador puede
+                      solicitar viajes corporativos como hasta ahora, sin paso de aprobación.
+                    </>
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.requiere_usuarios_aprobadores}
+                aria-label={
+                  form.requiere_usuarios_aprobadores
+                    ? "Desactivar usuarios aprobadores"
+                    : "Activar usuarios aprobadores"
+                }
+                onClick={() => update("requiere_usuarios_aprobadores", !form.requiere_usuarios_aprobadores)}
+                className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors ${
+                  form.requiere_usuarios_aprobadores ? "bg-blue-600" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                    form.requiere_usuarios_aprobadores ? "left-[22px]" : "left-0.5"
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
 
           <SectionTitle>Acceso a la plataforma</SectionTitle>
           <FloatingInput id="acceso_email" label="Correo de acceso" type="email" required disabled={isEdit}

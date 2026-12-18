@@ -63,6 +63,57 @@ const PARAM_DESCRIPTIONS: Record<ChargeParamKey, string> = {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+const defaultCollaboratorApproval = {
+  es_aprobador: false,
+  id_aprobador: null as string | null,
+  aprobador_nombre: null as string | null,
+  normales_a_cargo: 0,
+};
+
+function refreshApprovalStats(store: Store, companyId: string) {
+  const companyCollabs = store.collaborators.filter((c) => c.id_empresa === companyId);
+  for (const c of companyCollabs) {
+    if (c.es_aprobador) {
+      c.id_aprobador = null;
+      c.aprobador_nombre = null;
+      c.normales_a_cargo = companyCollabs.filter(
+        (x) => x.activo && !x.es_aprobador && x.id_aprobador === c.id
+      ).length;
+    } else if (c.id_aprobador) {
+      const approver = companyCollabs.find((x) => x.id === c.id_aprobador);
+      c.aprobador_nombre = approver ? collaboratorFullName(approver) : null;
+    } else {
+      c.aprobador_nombre = null;
+    }
+    if (!c.es_aprobador) c.normales_a_cargo = 0;
+  }
+}
+
+function applyCollaboratorApprovalFields(
+  c: Collaborator,
+  company: StoredCompany,
+  input: { es_aprobador?: boolean; id_aprobador?: string | null; asignar_despues?: boolean }
+) {
+  if (!company.requiere_usuarios_aprobadores) {
+    c.es_aprobador = false;
+    c.id_aprobador = null;
+    c.aprobador_nombre = null;
+    c.normales_a_cargo = 0;
+    return;
+  }
+  const esAprob = !!input.es_aprobador;
+  c.es_aprobador = esAprob;
+  if (esAprob) {
+    c.id_aprobador = null;
+    c.aprobador_nombre = null;
+  } else if (input.asignar_despues) {
+    c.id_aprobador = null;
+    c.aprobador_nombre = null;
+  } else if (input.id_aprobador) {
+    c.id_aprobador = input.id_aprobador;
+  }
+}
+
 /** Valores por defecto con el % T+Plus y PayU propios de la empresa, si los tiene. */
 function companyParams(store: Store, companyId: string): Record<ChargeParamKey, number> {
   const params = store.params ?? DEFAULT_PARAMS;
@@ -108,8 +159,12 @@ function load(): Store {
           ...c,
           documentos: c.documentos ?? [],
           correo_facturacion: c.correo_facturacion ?? null,
+          requiere_usuarios_aprobadores: c.requiere_usuarios_aprobadores ?? false,
         })),
-        collaborators: parsed.collaborators ?? [],
+        collaborators: (parsed.collaborators ?? []).map((c) => ({
+          ...defaultCollaboratorApproval,
+          ...c,
+        })),
         bookings: (parsed.bookings ?? []).map((b) => {
           const booking: StoredBooking = {
             ...b,
@@ -216,6 +271,7 @@ function cleanCompanyInput(
     rep_email: input.rep_email.trim().toLowerCase(),
     rep_telefono: input.rep_telefono,
     acceso_email: input.acceso_email.trim().toLowerCase(),
+    requiere_usuarios_aprobadores: !!input.requiere_usuarios_aprobadores,
   };
 }
 
@@ -270,9 +326,17 @@ function seedDemoCompany(store: Store, email: string): StoredCompany {
       { tipo: "rut", nombre_archivo: "rut_demo.pdf", tamano_bytes: 180_000, fecha_expedicion: daysAgo(40), subido_en: new Date().toISOString(), url: null },
     ],
     activo: true,
+    requiere_usuarios_aprobadores: false,
     creado_en: new Date().toISOString(),
   };
-  const base = { id_empresa: company.id, document_type: "CC", city: "Bogotá", activo: true, creado_en: new Date().toISOString() };
+  const base = {
+    id_empresa: company.id,
+    document_type: "CC",
+    city: "Bogotá",
+    activo: true,
+    creado_en: new Date().toISOString(),
+    ...defaultCollaboratorApproval,
+  };
   store.companies.unshift(company);
   store.collaborators.unshift(
     { ...base, id: crypto.randomUUID(), first_name: "Andrés", last_name: "Pérez", email: "andres.perez@empresademo.test", mobile: "3001234567", document_number: "80123456", cargo: "Gerente comercial", area: "Comercial", centro_costos: "G2105" },
@@ -397,6 +461,23 @@ export const CompaniesMock = {
     save(store);
   },
 
+  async setCompanyApproversEnabled(companyId: string, enabled: boolean): Promise<void> {
+    await latency();
+    const store = load();
+    findCompany(store, companyId);
+    store.companies = store.companies.map((c) =>
+      c.id === companyId ? { ...c, requiere_usuarios_aprobadores: enabled } : c
+    );
+    if (!enabled) {
+      for (const c of store.collaborators) {
+        if (c.id_empresa !== companyId) continue;
+        Object.assign(c, defaultCollaboratorApproval);
+      }
+    }
+    refreshApprovalStats(store, companyId);
+    save(store);
+  },
+
   async listCollaborators(companyId: string): Promise<Collaborator[]> {
     await latency();
     return load().collaborators.filter((c) => c.id_empresa === companyId);
@@ -449,8 +530,11 @@ export const CompaniesMock = {
       centro_costos: String(input.centro_costos || "").trim().toUpperCase() || null,
       activo: true,
       creado_en: new Date().toISOString(),
+      ...defaultCollaboratorApproval,
     };
+    applyCollaboratorApprovalFields(collaborator, company, input);
     store.collaborators.unshift(collaborator);
+    refreshApprovalStats(store, companyId);
     save(store);
     return { collaborator, linkedExisting: !!existing };
   },
@@ -506,6 +590,7 @@ export const CompaniesMock = {
     if (store.collaborators.some((c) => c.id === personId && c.id_empresa === companyId)) {
       throw new Error("Esa persona ya es colaboradora de la empresa.");
     }
+    const company = findCompany(store, companyId);
     const collaborator: Collaborator = {
       ...source,
       id_empresa: companyId,
@@ -514,8 +599,11 @@ export const CompaniesMock = {
       centro_costos: String(input.centro_costos || "").trim().toUpperCase() || null,
       activo: true,
       creado_en: new Date().toISOString(),
+      ...defaultCollaboratorApproval,
     };
+    applyCollaboratorApprovalFields(collaborator, company, input);
     store.collaborators.unshift(collaborator);
+    refreshApprovalStats(store, companyId);
     save(store);
     return { collaborator, linkedExisting: true };
   },
@@ -532,18 +620,80 @@ export const CompaniesMock = {
   async updateCollaborator(
     companyId: string,
     collaboratorId: string,
-    input: { cargo?: string | null; area?: string | null; centro_costos: string }
+    input: {
+      cargo?: string | null;
+      area?: string | null;
+      centro_costos: string;
+      es_aprobador?: boolean;
+      id_aprobador?: string | null;
+      asignar_despues?: boolean;
+    }
   ): Promise<void> {
     await latency();
     const store = load();
+    const company = findCompany(store, companyId);
     const centro = String(input.centro_costos || "").trim().toUpperCase();
     if (!centro) throw new Error("El centro de costos es obligatorio");
-    store.collaborators = store.collaborators.map((c) =>
-      c.id_empresa === companyId && c.id === collaboratorId
-        ? { ...c, cargo: input.cargo?.trim() || null, area: input.area?.trim() || null, centro_costos: centro }
-        : c
-    );
+    store.collaborators = store.collaborators.map((c) => {
+      if (c.id_empresa !== companyId || c.id !== collaboratorId) return c;
+      const next = {
+        ...c,
+        cargo: input.cargo?.trim() || null,
+        area: input.area?.trim() || null,
+        centro_costos: centro,
+      };
+      applyCollaboratorApprovalFields(next, company, input);
+      return next;
+    });
+    refreshApprovalStats(store, companyId);
     save(store);
+  },
+
+  async assignApprover(companyId: string, personId: string, approverId: string): Promise<void> {
+    await latency();
+    const store = load();
+    const company = findCompany(store, companyId);
+    if (!company.requiere_usuarios_aprobadores) {
+      throw new Error("Esta empresa no tiene activados usuarios aprobadores");
+    }
+    const approver = store.collaborators.find(
+      (c) => c.id_empresa === companyId && c.id === approverId && c.es_aprobador && c.activo
+    );
+    if (!approver) throw new Error("El aprobador no es válido");
+    store.collaborators = store.collaborators.map((c) => {
+      if (c.id_empresa !== companyId || c.id !== personId || !c.activo) return c;
+      return {
+        ...c,
+        es_aprobador: false,
+        id_aprobador: approverId,
+        aprobador_nombre: collaboratorFullName(approver),
+      };
+    });
+    refreshApprovalStats(store, companyId);
+    save(store);
+  },
+
+  async listTripRequests(
+    companyId: string,
+    status?: import("./companies.service").CorporateRequestStatus | null
+  ): Promise<import("./companies.service").CorporateTripRequest[]> {
+    await latency();
+    void companyId;
+    void status;
+    return [];
+  },
+
+  async decideTripRequest(
+    companyId: string,
+    requestId: string,
+    approve: boolean,
+    note?: string
+  ): Promise<void> {
+    await latency();
+    void companyId;
+    void requestId;
+    void approve;
+    void note;
   },
 
   async listBookings(f: CompanyBookingFilters, viewer: CompanyViewer): Promise<CompanyBooking[]> {
