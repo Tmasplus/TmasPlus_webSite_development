@@ -86,12 +86,29 @@ export class UsersSecondaryService {
   static async list(): Promise<SecondaryUser[]> {
     if (!sb) throw new Error('Cliente secundario no configurado');
     await syncSession();
-    const { data, error } = await excludeDeleted(
-      sb.from('web_users').select(this.LIST_COLUMNS)
-    ).order('created_at', { ascending: false });
-
-    if (error) throw new Error(error.message || 'Error al obtener usuarios');
-    return ((data || []) as SecondaryUser[]).filter((u) => !isDeletedAccount(u));
+    // PostgREST corta cada respuesta en max_rows (1000 por defecto): sin paginar,
+    // los conteos (p. ej. total de conductores) se calculaban sobre las 1000 filas
+    // más recientes de TODOS los tipos y cambiaban según qué filas entraban.
+    // Se pagina por las filas realmente recibidas y con orden total estable
+    // (created_at + id) para que no haya repetidos ni huecos entre páginas.
+    const all: SecondaryUser[] = [];
+    const pageSize = 1000;
+    for (let from = 0; ; ) {
+      const { data, error } = await excludeDeleted(
+        sb.from('web_users').select(this.LIST_COLUMNS)
+      )
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1);
+      // PGRST103: rango fuera del total → fin de la lista, no es un error.
+      if (error && (error as { code?: string }).code === 'PGRST103') break;
+      if (error) throw new Error(error.message || 'Error al obtener usuarios');
+      const rows = (data || []) as SecondaryUser[];
+      if (rows.length === 0) break;
+      all.push(...rows);
+      from += rows.length;
+    }
+    return all.filter((u) => !isDeletedAccount(u));
   }
 
   /** Estado de "Gestión" de cada conductor (id → código). Pagina de a 1000 filas. */
