@@ -696,6 +696,42 @@ export const CompaniesMock = {
     void note;
   },
 
+  async listDestinationChanges(
+    companyId: string,
+    status?: import("./companies.service").DestinationChangeStatus | null
+  ): Promise<import("./companies.service").DestinationChangeRequest[]> {
+    await latency();
+    void companyId;
+    void status;
+    return [];
+  },
+
+  async respondDestinationChange(
+    requestId: string,
+    approve: boolean,
+    place?: import("./companies.service").DestinationPlace | null
+  ): Promise<void> {
+    await latency();
+    void requestId;
+    void approve;
+    void place;
+  },
+
+  async changeTripDestination(
+    bookingId: string,
+    place: import("./companies.service").DestinationPlace
+  ): Promise<void> {
+    await latency();
+    void bookingId;
+    void place;
+  },
+
+  subscribeDestinationChanges(companyId: string, onChange: () => void): () => void {
+    void companyId;
+    void onChange;
+    return () => {};
+  },
+
   async listBookings(f: CompanyBookingFilters, viewer: CompanyViewer): Promise<CompanyBooking[]> {
     await latency();
     const q = norm(f.search);

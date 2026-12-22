@@ -12,6 +12,7 @@ import { CollaboratorsPanel } from "@/components/companies/CollaboratorsPanel";
 import { CompanyBookingsPanel } from "@/components/companies/CompanyBookingsPanel";
 import { CorporateBillingSummary } from "@/components/companies/CorporateBillingSummary";
 import { PendingApprovalsPanel } from "@/components/companies/PendingApprovalsPanel";
+import { DestinationChangesPanel } from "@/components/companies/DestinationChangesPanel";
 import { BookingHistoryView } from "@/pages/BookingHistory/BookingHistoryPage";
 import { COMPANIES_BACKEND_READY, CompaniesService, type Company } from "@/services/companies.service";
 import { startCompanyPreview } from "@/utils/companyPreview";
@@ -136,6 +137,11 @@ export const CompanyDetailPage: React.FC = () => {
       {tab === "viajes" &&
         (COMPANIES_BACKEND_READY ? (
           <>
+            <DestinationChangesPanel
+              companyId={company.id}
+              viewer="admin"
+              companyName={company.nombre_comercial || company.razon_social}
+            />
             {company.requiere_usuarios_aprobadores ? (
               <PendingApprovalsPanel
                 companyId={company.id}

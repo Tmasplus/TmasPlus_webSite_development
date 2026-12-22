@@ -236,6 +236,36 @@ export interface CorporateTripRequest {
   creado_en: string;
 }
 
+/** Cambio de destino de un viaje empresarial en curso (migración 029). */
+export type DestinationChangeStatus = "PENDIENTE" | "ACEPTADO" | "RECHAZADO" | "CANCELADO";
+
+export interface DestinationChangeRequest {
+  id: string;
+  id_reserva: string;
+  id_empresa: string;
+  referencia: string | null;
+  estado: DestinationChangeStatus;
+  /** CONDUCTOR: lo propuso el conductor. EMPRESA: lo cambió directamente la empresa/admin. */
+  origen: "CONDUCTOR" | "EMPRESA";
+  creado_en: string;
+  respondido_en: string | null;
+  origen_direccion: string;
+  origen_lat: number;
+  origen_lng: number;
+  destino_direccion: string;
+  destino_lat: number;
+  destino_lng: number;
+  pasajero_nombre: string;
+  conductor_nombre: string;
+  aprobador_nombre: string | null;
+}
+
+export interface DestinationPlace {
+  address: string;
+  lat: number;
+  lng: number;
+}
+
 export type CompanyBookingStatus =
   | "PENDING"
   | "ACCEPTED"
@@ -501,6 +531,23 @@ export const CompaniesService = {
     approve: boolean,
     note?: string
   ): Promise<void> => impl().decideTripRequest(companyId, requestId, approve, note),
+  /** Cambios de destino de viajes empresariales en curso (solicitados por el conductor o hechos por la empresa). */
+  listDestinationChanges: (
+    companyId: string,
+    status?: DestinationChangeStatus | null
+  ): Promise<DestinationChangeRequest[]> => impl().listDestinationChanges(companyId, status),
+  /** Aprueba (opcionalmente con otra dirección) o rechaza. Basta una decisión: la primera gana. */
+  respondDestinationChange: (
+    requestId: string,
+    approve: boolean,
+    place?: DestinationPlace | null
+  ): Promise<void> => impl().respondDestinationChange(requestId, approve, place),
+  /** La empresa/admin cambia el destino de un viaje STARTED sin esperar al conductor. */
+  changeTripDestination: (bookingId: string, place: DestinationPlace): Promise<void> =>
+    impl().changeTripDestination(bookingId, place),
+  /** Avisa en vivo de solicitudes nuevas/respondidas. Devuelve la función para cancelar. */
+  subscribeDestinationChanges: (companyId: string, onChange: () => void): (() => void) =>
+    impl().subscribeDestinationChanges(companyId, onChange),
   /** Busca Usuarios App existentes por cédula, correo o teléfono (coincidencia exacta). */
   findExistingAppUsers: (companyId: string, input: Partial<CollaboratorInput>): Promise<ExistingAppUser[]> =>
     impl().findExistingAppUsers(companyId, input),

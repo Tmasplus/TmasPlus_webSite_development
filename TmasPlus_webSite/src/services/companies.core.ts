@@ -83,6 +83,54 @@ async function invoke<T>(name: string, body: Record<string, unknown>, fallback: 
   return data as T;
 }
 
+/** Push best-effort con la Edge Function `sendPush` (user_ids = persona.id). Nunca lanza. */
+async function pushPersonas(userIds: string[], title: string, body: string, data: Record<string, unknown>) {
+  const ids = userIds.filter(Boolean);
+  if (!ids.length) return;
+  try {
+    await invoke("sendPush", { user_ids: ids, title, body, data }, "No se pudo enviar el aviso");
+  } catch {
+    /* el aviso es secundario: la decisión ya quedó guardada */
+  }
+}
+
+async function notifyDestinationResult(
+  r: {
+    estado?: string;
+    id_conductor?: string;
+    id_cliente?: string;
+    id_reserva?: string;
+    direccion?: string;
+    contactos?: string[];
+    nombre_cliente?: string;
+  },
+  approved: boolean
+) {
+  const data = { bookingId: r.id_reserva, estado: r.estado };
+  await pushPersonas(
+    [r.id_conductor ?? ""],
+    "Cambio de destino",
+    approved ? `Tu empresa aprobó terminar en: ${r.direccion}.` : "La empresa no aprobó el cambio de destino.",
+    { type: "destination_change_response", ...data }
+  );
+  await pushPersonas(
+    [r.id_cliente ?? ""],
+    "Cambio de destino",
+    approved
+      ? `Tu empresa aprobó cambiar el destino de tu viaje a: ${r.direccion}.`
+      : "Tu empresa no aprobó el cambio de destino. Tu viaje sigue hacia el destino original.",
+    { type: "destination_change_response", ...data }
+  );
+  if (approved && r.contactos?.length) {
+    await pushPersonas(
+      r.contactos,
+      "Cambio de destino de un viaje",
+      `${r.nombre_cliente || "Tu contacto"} cambió el destino de su viaje. Nuevo destino: ${r.direccion}.`,
+      { type: "destination_changed_contact", bookingId: r.id_reserva }
+    );
+  }
+}
+
 const ext = (file: File) => (file.name.split(".").pop() || "bin").toLowerCase();
 const sanitize = (q: string) => q.replace(/[,()*%\\]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -618,6 +666,88 @@ export const CompaniesCore = {
       p_nota: note || null,
     });
     if (error) fail(error, "No se pudo actualizar la solicitud");
+  },
+
+  async listDestinationChanges(
+    companyId: string,
+    status?: import("./companies.service").DestinationChangeStatus | null
+  ): Promise<import("./companies.service").DestinationChangeRequest[]> {
+    let q = db
+      .from("web_empresa_cambios_destino")
+      .select("*")
+      .eq("id_empresa", companyId)
+      .order("creado_en", { ascending: false })
+      .limit(50);
+    if (status) q = q.eq("estado", status);
+    const { data, error } = await q;
+    if (error) fail(error, "No se pudieron cargar los cambios de destino");
+    return (data ?? []).map((row: Row) => ({
+      id: row.id,
+      id_reserva: row.id_reserva,
+      id_empresa: row.id_empresa,
+      referencia: row.referencia ?? null,
+      estado: row.estado,
+      origen: row.origen === "EMPRESA" ? "EMPRESA" : "CONDUCTOR",
+      creado_en: row.creado_en,
+      respondido_en: row.respondido_en ?? null,
+      origen_direccion: row.origen_direccion ?? "",
+      origen_lat: Number(row.origen_lat) || 0,
+      origen_lng: Number(row.origen_lng) || 0,
+      destino_direccion: row.destino_direccion ?? "",
+      destino_lat: Number(row.destino_lat) || 0,
+      destino_lng: Number(row.destino_lng) || 0,
+      pasajero_nombre: row.pasajero_nombre ?? "",
+      conductor_nombre: row.conductor_nombre ?? "",
+      aprobador_nombre: row.aprobador_nombre || null,
+    }));
+  },
+
+  async respondDestinationChange(
+    requestId: string,
+    approve: boolean,
+    place?: import("./companies.service").DestinationPlace | null
+  ): Promise<void> {
+    const { data, error } = await db.rpc("web_responder_cambio_destino", {
+      p_id: requestId,
+      p_acepta: approve,
+      p_direccion: approve && place ? place.address : null,
+      p_lat: approve && place ? place.lat : null,
+      p_lng: approve && place ? place.lng : null,
+    });
+    if (error) fail(error, "No se pudo responder el cambio de destino");
+    await notifyDestinationResult(data ?? {}, approve);
+  },
+
+  async changeTripDestination(
+    bookingId: string,
+    place: import("./companies.service").DestinationPlace
+  ): Promise<void> {
+    const { data, error } = await db.rpc("web_empresa_cambiar_destino", {
+      p_reserva: bookingId,
+      p_direccion: place.address,
+      p_lat: place.lat,
+      p_lng: place.lng,
+    });
+    if (error) fail(error, "No se pudo cambiar el destino del viaje");
+    await notifyDestinationResult(data ?? {}, true);
+  },
+
+  subscribeDestinationChanges(companyId: string, onChange: () => void): () => void {
+    try {
+      const channel = supabase
+        .channel(`empresa-cambio-destino-${companyId}-${Date.now()}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "reserva_cambio_destino", filter: `id_empresa=eq.${companyId}` },
+          () => onChange()
+        )
+        .subscribe();
+      return () => {
+        void supabase.removeChannel(channel);
+      };
+    } catch {
+      return () => {};
+    }
   },
 
   async listBookings(f: CompanyBookingFilters, viewer: CompanyViewer): Promise<CompanyBooking[]> {
