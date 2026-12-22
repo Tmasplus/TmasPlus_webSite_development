@@ -1,5 +1,7 @@
 -- 029: cambio de destino en viajes EMPRESARIALES aprobado por la empresa (no por el pasajero).
--- ESTADO: PREPARADA, NO APLICADA. Requiere autorizacion expresa para ejecutarla en produccion (core).
+-- ESTADO: APLICADA en produccion (core, proyecto aplicacioncore) el 2026-12-22 por orden expresa del usuario.
+-- Verificado tras aplicar: columnas nuevas, 3 funciones, vista y politica existen; sin filas con origen nulo.
+-- Pendiente: prueba de punta a punta con un viaje empresarial STARTED de prueba.
 -- Depende de: 026 (reserva_cambio_destino, persona_actual, contactos de confianza) y 024 (empresa_colaborador.es_aprobador).
 --
 -- Regla de negocio:
