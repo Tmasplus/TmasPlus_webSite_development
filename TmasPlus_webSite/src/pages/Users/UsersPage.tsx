@@ -27,6 +27,7 @@ import {
   type SecondaryUser,
   type UpdateUserInput,
 } from "@/services/usersSecondary.service";
+import { isDeletedAccount } from "@/utils/deletedAccounts";
 import { DriversService } from "@/services/drivers.service";
 import {
   MembershipsService,
@@ -44,7 +45,7 @@ import {
   type CompanyOption,
 } from "@/services/companies.service";
 
-type StatusFilter = "todos" | "pendiente" | "aprobado" | "bloqueado";
+type StatusFilter = "todos" | "pendiente" | "aprobado" | "bloqueado" | "eliminado";
 /** "todos", "con_empresa", "sin_empresa" o el id de una empresa. */
 type CompanyFilter = string;
 type ReferralFilter = "todos" | "con_referido";
@@ -183,7 +184,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
     setError(null);
     try {
       const [data, memberships, management, payments] = await Promise.all([
-        UsersSecondaryService.list(),
+        UsersSecondaryService.list({ includeDeleted: true }),
         MembershipsService.statusByConductor().catch(() => ({})),
         isAppDriversMode
           ? UsersSecondaryService.managementByDriver().catch((e) => {
@@ -417,9 +418,15 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
             .filter(Boolean)
             .some((v) => String(v).toLowerCase().includes(q))
         : true;
+      const deleted = isDeletedAccount(u);
+      // Las eliminadas cuentan en "Todos" y solo se ven aparte con "Eliminados".
       const matchesStatus =
         status === "todos"
           ? true
+          : status === "eliminado"
+          ? deleted
+          : deleted
+          ? false
           : status === "bloqueado"
           ? !!u.blocked
           : status === "pendiente"
@@ -742,6 +749,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
             <option value="pendiente">Pendientes de Revisión</option>
             <option value="aprobado">Aprobados</option>
             <option value="bloqueado">Bloqueados</option>
+            <option value="eliminado">Eliminados</option>
           </select>
         </div>
         <div>
@@ -852,6 +860,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                   {filtered.map((u) => {
                     const busy = actionLoadingId === u.id;
                     // "blocked" aquí significa "no aprobado": en conductores exige approved Y no bloqueado.
+                    const deleted = isDeletedAccount(u);
                     const blocked = !isApprovedUser(u);
                     return (
                       <motion.tr
@@ -958,12 +967,14 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                           <span
                             className={classNames(
                               "inline-flex items-center rounded-full px-2 py-0.5 text-xs border",
-                              blocked
+                              deleted
+                                ? "bg-slate-100 text-slate-600 border-slate-300"
+                                : blocked
                                 ? "bg-red-50 text-red-700 border-red-200"
                                 : "bg-green-50 text-green-700 border-green-200"
                             )}
                           >
-                            {blocked ? "No aprobado" : "Aprobado"}
+                            {deleted ? "Eliminada" : blocked ? "No aprobado" : "Aprobado"}
                           </span>
                         </td>
                         {isAppDriversMode && (
@@ -991,7 +1002,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                             <button
                               type="button"
                               onClick={() => handleOpenExpediente(u)}
-                              disabled={loadingProfileId === u.id}
+                              disabled={deleted || loadingProfileId === u.id}
                               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 shadow-sm transition-colors hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-200 disabled:opacity-60"
                             >
                               <Pencil size={13} />
@@ -1000,7 +1011,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                             <Button
                               variant="secondary"
                               onClick={() => handleToggleBlock(u)}
-                              disabled={busy}
+                              disabled={busy || deleted}
                               className={classNames(
                                 "!px-3 !py-1.5 !text-xs",
                                 blocked
@@ -1017,7 +1028,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                             <Button
                               variant="secondary"
                               onClick={() => handleDelete(u)}
-                              disabled={busy}
+                              disabled={busy || deleted}
                               className="!px-3 !py-1.5 !text-xs !text-rose-700 !border-rose-300"
                             >
                               {busy ? "..." : "Eliminar"}

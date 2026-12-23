@@ -83,7 +83,7 @@ export class UsersSecondaryService {
     'blocked, approved, profile_image, document_number, referral_id, ' +
     'created_at, car_type';
 
-  static async list(): Promise<SecondaryUser[]> {
+  static async list(opts: { includeDeleted?: boolean } = {}): Promise<SecondaryUser[]> {
     if (!sb) throw new Error('Cliente secundario no configurado');
     await syncSession();
     // PostgREST corta cada respuesta en max_rows (1000 por defecto): sin paginar,
@@ -94,9 +94,8 @@ export class UsersSecondaryService {
     const all: SecondaryUser[] = [];
     const pageSize = 1000;
     for (let from = 0; ; ) {
-      const { data, error } = await excludeDeleted(
-        sb.from('web_users').select(this.LIST_COLUMNS)
-      )
+      const base = sb.from('web_users').select(this.LIST_COLUMNS);
+      const { data, error } = await (opts.includeDeleted ? base : excludeDeleted(base))
         .order('created_at', { ascending: false })
         .order('id', { ascending: true })
         .range(from, from + pageSize - 1);
@@ -108,7 +107,7 @@ export class UsersSecondaryService {
       all.push(...rows);
       from += rows.length;
     }
-    return all.filter((u) => !isDeletedAccount(u));
+    return opts.includeDeleted ? all : all.filter((u) => !isDeletedAccount(u));
   }
 
   /** Estado de "Gestión" de cada conductor (id → código). Pagina de a 1000 filas. */
