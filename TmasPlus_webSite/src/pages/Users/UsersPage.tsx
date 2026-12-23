@@ -45,6 +45,8 @@ import {
   type CompanyOption,
 } from "@/services/companies.service";
 
+const PAGE_SIZE = 50;
+
 type StatusFilter = "todos" | "pendiente" | "aprobado" | "bloqueado" | "eliminado";
 /** "todos", "con_empresa", "sin_empresa" o el id de una empresa. */
 type CompanyFilter = string;
@@ -126,6 +128,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
   const [categoryMap, setCategoryMap] = useState<Record<string, string>>({});
   // Categoría, cédula y referidos se cargan después de pintar la tabla; exportar antes deja esas columnas vacías.
   const [enriching, setEnriching] = useState(false);
+  const [page, setPage] = useState(1);
   // Cuántos conductores ha referido cada usuario (referral_codes.total_referrals,
   // proyecto primario), mapeado por users.id.
   const [referralCountMap, setReferralCountMap] = useState<Record<string, number>>({});
@@ -463,6 +466,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
       return sortBy === "fecha_desc" ? dateB - dateA : dateA - dateB;
     });
   }, [users, debouncedQuery, status, referralFilter, appAccessFilter, sortBy, cedulaFallbackMap, companyLinks, companyFilter, showCompanies, managementFilter, managementMap, isAppDriversMode]);
+
+  // Paginación en cliente: se cargan todos (para totales, filtros y Excel), pero solo se
+  // pintan PAGE_SIZE filas; pintar cientos de filas con animación era lo más lento.
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedQuery, status, referralFilter, appAccessFilter, sortBy, companyFilter, managementFilter, mode]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = useMemo(
+    () => filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filtered, currentPage]
+  );
 
   // Un conductor está aprobado solo si tiene `approved` (perfil_conductor.aprobado) Y no está bloqueado.
   // `approved` es lo que exige core para asignar y aceptar viajes; `blocked` solo cierra el acceso.
@@ -867,7 +882,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((u) => {
+                  {pageRows.map((u) => {
                     const busy = actionLoadingId === u.id;
                     // "blocked" aquí significa "no aprobado": en conductores exige approved Y no bloqueado.
                     const deleted = isDeletedAccount(u);
@@ -882,9 +897,24 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                       >
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-3">
-                            {/* Sin foto en el listado: cargar cientos de imágenes lo hacía lento. */}
-                            <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-semibold">
-                              {(u.first_name?.[0] || "?").toUpperCase()}
+                            {/* Sin foto en el listado (cargar cientos de imágenes lo hacía lento):
+                                inicial + punto verde si tiene foto, rojo si no. */}
+                            <div
+                              className="relative shrink-0"
+                              title={u.profile_image ? "Tiene foto de perfil" : "Sin foto de perfil"}
+                            >
+                              <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-semibold">
+                                {(u.first_name?.[0] || "?").toUpperCase()}
+                              </div>
+                              <span
+                                className={classNames(
+                                  "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white",
+                                  u.profile_image ? "bg-green-500" : "bg-red-500"
+                                )}
+                              />
+                              <span className="sr-only">
+                                {u.profile_image ? "Tiene foto de perfil" : "Sin foto de perfil"}
+                              </span>
                             </div>
                             <div>
                               <div className="font-medium text-slate-800">
@@ -1052,6 +1082,28 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+          {!loading && filtered.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+              <span>
+                Mostrando {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} de {filtered.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button variant="secondary" onClick={() => setPage(1)} disabled={currentPage <= 1} className="!px-3 !py-1.5 !text-xs">
+                  «
+                </Button>
+                <Button variant="secondary" onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1} className="!px-3 !py-1.5 !text-xs">
+                  Anterior
+                </Button>
+                <span className="px-1">Página {currentPage} de {totalPages}</span>
+                <Button variant="secondary" onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages} className="!px-3 !py-1.5 !text-xs">
+                  Siguiente
+                </Button>
+                <Button variant="secondary" onClick={() => setPage(totalPages)} disabled={currentPage >= totalPages} className="!px-3 !py-1.5 !text-xs">
+                  »
+                </Button>
+              </div>
             </div>
           )}
         </Card>
