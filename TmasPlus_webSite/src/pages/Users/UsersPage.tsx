@@ -124,6 +124,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
   >({});
   // Categoría (service_type) del vehículo activo, resuelta por user.id.
   const [categoryMap, setCategoryMap] = useState<Record<string, string>>({});
+  // Categoría, cédula y referidos se cargan después de pintar la tabla; exportar antes deja esas columnas vacías.
+  const [enriching, setEnriching] = useState(false);
   // Cuántos conductores ha referido cada usuario (referral_codes.total_referrals,
   // proyecto primario), mapeado por users.id.
   const [referralCountMap, setReferralCountMap] = useState<Record<string, number>>({});
@@ -206,7 +208,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
       setMembershipMap(memberships);
       void loadCompanyLinks();
       // No bloqueamos la tabla por la cédula/categoría: se enriquece aparte.
-      enrich(visibleRows);
+      setEnriching(true);
+      enrich(visibleRows)
+        .catch((err) => console.warn("No se pudieron cargar categorías/referidos:", err))
+        .finally(() => setEnriching(false));
     } catch (e: any) {
       setError(e?.message || "Error al cargar usuarios");
     } finally {
@@ -707,8 +712,13 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
       title={`${pageTitle}${loading ? "" : ` (${users.length})`}`}
       actions={
         <>
-          <Button variant="secondary" onClick={handleExportCsv}>
-            Exportar CSV
+          <Button
+            variant="secondary"
+            onClick={handleExportCsv}
+            disabled={enriching}
+            title={enriching ? "Espera a que termine de cargar categorías y referidos" : undefined}
+          >
+            {enriching ? "Cargando datos..." : "Exportar CSV"}
           </Button>
           <Button variant="secondary" onClick={load}>
             {loading ? "Cargando..." : "Refrescar"}
@@ -872,17 +882,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({ mode = "clients" }) => {
                       >
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-3">
-                            {u.profile_image ? (
-                              <img
-                                src={u.profile_image}
-                                alt="avatar"
-                                className="w-9 h-9 rounded-full object-cover border border-slate-200"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-semibold">
-                                {(u.first_name?.[0] || "?").toUpperCase()}
-                              </div>
-                            )}
+                            {/* Sin foto en el listado: cargar cientos de imágenes lo hacía lento. */}
+                            <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-semibold">
+                              {(u.first_name?.[0] || "?").toUpperCase()}
+                            </div>
                             <div>
                               <div className="font-medium text-slate-800">
                                 {fullName(u)}
