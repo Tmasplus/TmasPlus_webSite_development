@@ -13,7 +13,16 @@ Deno.serve(coreHandler(async(input,viewer,url)=>{
   const {data:found,error:getError}=await admin.auth.admin.getUserById(user.auth_id);
   if(getError || !found?.user) return json({error:'No se encontro la cuenta Auth'},404);
   const confirmed=!!found.user.email_confirmed_at;
-  if(action==='status') return json({confirmed,email:found.user.email});
+  if(action==='status'){
+    // Auth es la fuente de verdad del correo de acceso: si el perfil quedo desfasado (listados y
+    // busquedas leen persona.email), se alinea al abrir el expediente.
+    const authEmail=String(found.user.email||'');
+    if(authEmail && String(user.email||'').toLowerCase()!==authEmail.toLowerCase()){
+      const healed=await admin.from('persona').update({email:authEmail}).eq('id',user.id).select('id');
+      if(healed.error || !healed.data?.length) console.error('No se pudo alinear persona.email con Auth');
+    }
+    return json({confirmed,email:found.user.email});
+  }
   if(confirmed && action==='resend') return json({error:'El correo ya esta confirmado',confirmed:true},409);
 
   let email=found.user.email as string;
@@ -25,8 +34,20 @@ Deno.serve(coreHandler(async(input,viewer,url)=>{
       const {error:updError}=await admin.auth.admin.updateUserById(user.auth_id,{email:next,email_confirm:confirmed});
       if(updError) return json({error:'No se pudo cambiar el correo (puede estar en uso): '+updError.message},409);
       email=next;
-      const synced=await viewer.from('web_users').update({email}).eq('id',user.id);
-      if(synced.error) return json({error:'Correo cambiado en Auth pero no en el perfil. Reintente.',reconciliationRequired:true},503);
+    }
+    // El correo vive en persona.email. La vista web_users (trigger INSTEAD OF) no admite editar 'email',
+    // asi que se escribe directo con el cliente admin. Se ejecuta siempre (no solo si Auth cambio) para
+    // que un reintento repare un perfil que quedo desfasado de Auth.
+    if(String(user.email||'').toLowerCase()!==email.toLowerCase()){
+      const synced=await admin.from('persona').update({email}).eq('id',user.id).select('id');
+      if(synced.error || !synced.data?.length){
+        // Se revierte Auth al correo anterior para no dejar Auth y perfil con valores distintos.
+        const prev=String(found.user.email||'');
+        const rollback=prev && prev.toLowerCase()!==email.toLowerCase()
+          ? await admin.auth.admin.updateUserById(user.auth_id,{email:prev,email_confirm:confirmed}) : null;
+        if(rollback && !rollback.error) return json({error:'No se pudo guardar el correo en el perfil; no se aplico ningun cambio. Reintente.'},503);
+        return json({error:'Correo cambiado en Auth pero no en el perfil. Reintente.',reconciliationRequired:true},503);
+      }
     }
     if(confirmed) return json({confirmed:true,email,sent:false});
   }

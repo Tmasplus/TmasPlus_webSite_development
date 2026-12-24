@@ -459,7 +459,11 @@ export const DriverReviewModal: React.FC<DriverReviewModalProps> = ({
             // El correo es el acceso del usuario (conductor o cliente): se cambia en Auth y perfil por la
             // función admin (si no estaba confirmado, además reenvía la confirmación).
             const nextEmail = ((editForm as any).email ?? '').trim().toLowerCase();
-            const emailChanged = canEditEmail && !!nextEmail && nextEmail !== (emailStatus?.email ?? '').toLowerCase();
+            // También se compara con el correo del perfil (el que muestran los listados): si un intento previo dejó
+            // Auth corregido pero el perfil desfasado, guardar de nuevo debe sincronizarlos.
+            const profileEmail = String((d as any).email ?? '').trim().toLowerCase();
+            const emailChanged = canEditEmail && !!nextEmail
+                && (nextEmail !== (emailStatus?.email ?? '').toLowerCase() || nextEmail !== profileEmail);
             if (emailChanged) {
                 const res = await UsersSecondaryService.resendConfirmation(driver.id, nextEmail);
                 setEmailStatus(prev => ({ confirmed: prev?.confirmed ?? false, email: res.email }));
